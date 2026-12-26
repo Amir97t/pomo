@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: [pomo-project.zip]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unpack the uploaded project
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           [ -f pomo-project.zip ] || exit 0
           unzip -o pomo-project.zip -x '.github/*' && rm pomo-project.zip
@@ -26,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with:
+          ref: ${{ github.ref }}
       - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
       - run: rustup target add x86_64-pc-windows-gnu
       - run: cargo build --release --target x86_64-pc-windows-gnu && makensis installer.nsi
@@ -43,13 +47,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with:
+          ref: ${{ github.ref }}
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: subosito/flutter-action@v2
-        with: { channel: stable }
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
       - run: |
           flutter create --platforms=android,ios --org com.example .
+          # file_picker 11.0.3 skips Kotlin compilation on AGP 9 while
+          # Flutter keeps android.builtInKotlin=false. Apply KGP to this
+          # plugin after its Android library plugin is loaded.
+          cat >> android/build.gradle.kts <<'GRADLE'
+          subprojects {
+              if (project.name == "file_picker") {
+                  project.plugins.withId("com.android.library") {
+                      project.pluginManager.apply("org.jetbrains.kotlin.android")
+                  }
+              }
+          }
+          GRADLE
           flutter pub get && dart run flutter_launcher_icons
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk pomo.apk
@@ -62,9 +81,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with:
+          ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
-        with: { channel: stable }
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
       - run: |
           flutter create --platforms=android,ios --org com.example .
           flutter pub get && dart run flutter_launcher_icons
@@ -77,15 +99,21 @@ jobs:
 
   publish:
     needs: [windows, android, ios]
-    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v1.0.0
     steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
       - uses: actions/download-artifact@v4
         with: { path: out }
-      - run: |
+      - name: Upload release assets
+        run: |
           files=$(find out -type f)
-          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
-          gh release upload v1.0.0 $files --clobber
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
+          gh release upload "$RELEASE_TAG" $files --clobber
+      - name: Apply platform labels to release assets
+        run: bash .github/scripts/label-release-assets.sh
