@@ -1,0 +1,91 @@
+name: release
+on:
+  push:
+    branches: [main]
+    paths: [pomo-project.zip]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the uploaded project
+        run: |
+          [ -f pomo-project.zip ] || exit 0
+          unzip -o pomo-project.zip -x '.github/*' && rm pomo-project.zip
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -A -f && git commit -m "Add project files" && git push
+
+  windows:
+    needs: unpack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: cargo build --release --target x86_64-pc-windows-gnu && makensis installer.nsi
+        working-directory: windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            windows/Pomo-Setup.exe
+            windows/target/x86_64-pc-windows-gnu/release/pomo.exe
+
+  android:
+    needs: unpack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: |
+          flutter create --platforms=android --org com.example .
+          flutter pub get && dart run flutter_launcher_icons
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk pomo.apk
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: mobile/pomo.apk }
+
+  ios:
+    needs: unpack
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: |
+          flutter create --platforms=ios --org com.example .
+          flutter pub get && dart run flutter_launcher_icons
+          flutter build ios --release --no-codesign
+          mkdir Payload && cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -qr pomo-unsigned.ipa Payload
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: mobile/pomo-unsigned.ipa }
+
+  publish:
+    needs: [windows, android, ios]
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out }
+      - run: |
+          files=$(find out -type f)
+          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
+          gh release upload v1.0.0 $files --clobber
