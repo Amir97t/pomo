@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: [pomo-project.zip]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unpack the uploaded project
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           [ -f pomo-project.zip ] || exit 0
           unzip -o pomo-project.zip -x '.github/*' && rm pomo-project.zip
