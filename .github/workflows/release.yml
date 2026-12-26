@@ -82,10 +82,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v1.0.0
     steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
       - uses: actions/download-artifact@v4
         with: { path: out }
-      - run: |
+      - name: Upload release assets
+        run: |
           files=$(find out -type f)
-          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
-          gh release upload v1.0.0 $files --clobber
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
+          gh release upload "$RELEASE_TAG" $files --clobber
+      - name: Apply platform labels to release assets
+        run: bash .github/scripts/label-release-assets.sh
