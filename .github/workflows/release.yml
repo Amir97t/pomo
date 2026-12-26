@@ -104,37 +104,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v1.0.0
     steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
       - uses: actions/download-artifact@v4
         with: { path: out }
       - name: Upload release assets
         run: |
           files=$(find out -type f)
-          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
-          gh release upload v1.0.0 $files --clobber
-      - name: Label release assets by platform
-        shell: bash
-        run: |
-          release_id=$(gh api "repos/$GH_REPO/releases/tags/v1.0.0" --jq '.id')
-          assets_endpoint="repos/$GH_REPO/releases/$release_id/assets"
-
-          label_asset() {
-            local filename="$1"
-            local label="$2"
-            local asset_id
-
-            asset_id=$(gh api "$assets_endpoint" --paginate --jq ".[] | select(.name == \"$filename\") | .id" | head -n 1)
-
-            if [[ -z "$asset_id" ]]; then
-              echo "::error::Expected release asset not found: $filename"
-              return 1
-            fi
-
-            gh api --method PATCH "repos/$GH_REPO/releases/assets/$asset_id" -f "label=$label" >/dev/null
-            echo "Applied label to $filename: $label"
-          }
-
-          label_asset "Pomo-Setup.exe" "Windows — Installer (64-bit) — Pomo-Setup.exe"
-          label_asset "pomo.exe" "Windows — Portable (64-bit) — pomo.exe"
-          label_asset "pomo.apk" "Android — APK — pomo.apk"
-          label_asset "pomo-unsigned.ipa" "iOS — Unsigned IPA (requires signing) — pomo-unsigned.ipa"
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "Pomo 1.0.0" --notes "Windows, Android and iOS builds"
+          gh release upload "$RELEASE_TAG" $files --clobber
+      - name: Apply platform labels to release assets
+        run: bash .github/scripts/label-release-assets.sh
