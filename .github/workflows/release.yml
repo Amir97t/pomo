@@ -26,7 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with:
+          ref: ${{ github.ref }}
       - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
       - run: rustup target add x86_64-pc-windows-gnu
       - run: cargo build --release --target x86_64-pc-windows-gnu && makensis installer.nsi
@@ -43,7 +44,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with:
+          ref: ${{ github.ref }}
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: subosito/flutter-action@v2
@@ -76,7 +78,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }
+        with:
+          ref: ${{ github.ref }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -93,6 +96,7 @@ jobs:
 
   publish:
     needs: [windows, android, ios]
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
