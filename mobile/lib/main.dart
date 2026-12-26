@@ -159,7 +159,7 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> _pickAlarm() async {
-    final path = (await FilePicker.platform.pickFiles(type: FileType.audio))
+    final path = (await FilePicker.pickFiles(type: FileType.audio))
         ?.files
         .single
         .path;
