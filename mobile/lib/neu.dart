@@ -54,14 +54,14 @@ class Neu extends StatelessWidget {
             : [
                 BoxShadow(
                   color: (filled ? orange : skin.lo).withValues(alpha: .55),
-                  offset: const Offset(8, 10),
-                  blurRadius: 22,
+                  offset: const Offset(4, 5),
+                  blurRadius: 12,
                 ),
                 if (!filled)
                   BoxShadow(
                     color: skin.hi.withValues(alpha: .9),
-                    offset: const Offset(-8, -8),
-                    blurRadius: 20,
+                    offset: const Offset(-4, -4),
+                    blurRadius: 10,
                   ),
               ],
       ),
@@ -100,12 +100,12 @@ class _Inner extends CustomPainter {
         path,
         Paint()
           ..color = c
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
       );
     }
 
-    edge(skin.lo.withValues(alpha: .8), const Offset(8, 9));
-    edge(skin.hi.withValues(alpha: .7), const Offset(-7, -7));
+    edge(skin.lo.withValues(alpha: .8), const Offset(4, 5));
+    edge(skin.hi.withValues(alpha: .7), const Offset(-4, -4));
   }
 
   @override

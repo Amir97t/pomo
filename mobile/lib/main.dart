@@ -14,8 +14,8 @@ import 'neu.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // full screen: hide the status and navigation bars (swipe to show them)
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  // draw behind the status and navigation bars, which stay visible
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   // the alarm must not stop the rain by taking the audio focus
   await AudioPlayer.global.setAudioContext(
@@ -192,13 +192,11 @@ class _HomeState extends State<Home> {
     if (mounted) setState(() {});
   }
 
-  // ---- layout helpers: the same 580-wide design grid as the desktop app
-  Widget _at(double x, double y, double w, double h, Widget child) =>
-      Positioned(left: x - 100, top: y - 80, width: w, height: h, child: child);
-
+  // ---- layout: real phone widgets, sized from the screen (no fixed canvas)
   Widget _t(String s, double size, {Color? color, bool bold = true}) => Text(
     s,
     maxLines: 1,
+    textAlign: TextAlign.center,
     style: TextStyle(
       fontSize: size,
       fontWeight: bold ? FontWeight.w500 : FontWeight.w400,
@@ -206,287 +204,403 @@ class _HomeState extends State<Home> {
     ),
   );
 
-  Widget _label(
-    double x,
-    double y,
-    String s,
-    double size, {
-    Color? color,
-    bool bold = true,
-  }) => _at(
-    x - 150,
-    y - 25,
-    300,
-    50,
-    Center(
-      child: _t(s, size, color: color, bold: bold),
-    ),
-  );
+  // shrinks the content instead of overflowing on small phones
+  Widget _fit(Widget child) => FittedBox(fit: BoxFit.scaleDown, child: child);
 
-  Widget _round(
-    double x,
-    double y,
-    double r,
-    IconData icon,
-    VoidCallback onTap,
-  ) => _at(
-    x - r,
-    y - r,
-    r * 2,
-    r * 2,
-    Neu(
-      skin,
-      radius: r,
-      onTap: () {
-        onTap();
-        setState(() {});
-      },
-      child: Icon(icon, size: r, color: skin.ink),
-    ),
-  );
+  void _tap(FutureOr<void> Function() action) {
+    action();
+    setState(() {});
+  }
+
+  Widget _round(IconData icon, VoidCallback onTap, {double size = 44}) =>
+      SizedBox(
+        width: size,
+        height: size,
+        child: Neu(
+          skin,
+          radius: size / 2,
+          onTap: () => _tap(onTap),
+          child: Icon(icon, size: size * .5, color: skin.ink),
+        ),
+      );
 
   Widget _chip(
-    double x,
-    double y,
-    double w,
-    double h,
     String s,
     bool on,
-    VoidCallback onTap,
-  ) => _at(
-    x,
-    y,
-    w,
-    h,
-    Neu(
+    VoidCallback onTap, {
+    double height = 44,
+    double font = 15,
+  }) => SizedBox(
+    height: height,
+    child: Neu(
       skin,
-      radius: h / 2,
+      radius: height / 2,
       filled: on,
-      onTap: () {
-        onTap();
-        setState(() {});
-      },
-      child: _t(s, s == 'Analog' ? 16 : 19, color: on ? Colors.white : null),
-    ),
-  );
-
-  Widget _slider(double y, double value, ValueChanged<double> onChange) => _at(
-    130,
-    y,
-    280,
-    44,
-    SliderTheme(
-      data: const SliderThemeData(
-        trackHeight: 22,
-        activeTrackColor: orange,
-        thumbColor: peach,
-      ),
-      child: Slider(
-        value: value,
-        inactiveColor: skin.well,
-        onChanged: onChange,
+      onTap: () => _tap(onTap),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: _fit(_t(s, font, color: on ? Colors.white : null)),
       ),
     ),
   );
 
-  List<Widget> _mainScreen() {
+  Widget _chipRow(List<Widget> chips) => Row(
+    children: [
+      for (final (i, c) in chips.indexed) ...[
+        if (i > 0) const SizedBox(width: 8),
+        Expanded(child: c),
+      ],
+    ],
+  );
+
+  Widget _slider(double value, ValueChanged<double> onChange) => SliderTheme(
+    data: const SliderThemeData(
+      trackHeight: 14,
+      activeTrackColor: orange,
+      thumbColor: peach,
+    ),
+    child: Slider(value: value, inactiveColor: skin.well, onChanged: onChange),
+  );
+
+  Widget _header() {
     final now = DateTime.now();
     final h = now.hour % 12 == 0 ? 12 : now.hour % 12;
     String two(int n) => n.toString().padLeft(2, '0');
-    return [
-      _at(110, 90, 500, 533, Neu(skin, radius: 76)),
-      _at(130, 110, 460, 188, Neu(skin, radius: 56)),
-      _at(
-        160,
-        134,
-        260,
-        44,
-        Text(
-          '${two(now.day)}/${two(now.month)}   $h:${two(now.minute)} ${now.hour < 12 ? 'AM' : 'PM'}',
-          style: const TextStyle(
-            fontSize: 29,
-            color: orange,
-            fontWeight: FontWeight.w500,
+    final date =
+        '${two(now.day)}/${two(now.month)}   $h:${two(now.minute)} ${now.hour < 12 ? 'AM' : 'PM'}';
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _fit(
+                  Text(
+                    date,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      color: orange,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _round(dark ? Icons.light_mode : Icons.dark_mode, () {
+              dark = !dark;
+              p.setBool('dark', dark);
+            }),
+            const SizedBox(width: 12),
+            _round(Icons.tune, () => screen = Screen.settings),
+          ],
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 68,
+          child: Neu(
+            skin,
+            radius: 34,
+            pressed: true,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 24, right: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _t('Current block', 12, color: skin.dim, bold: false),
+                        _t(
+                          'S.${two(done + 1)}  ${['DEEP', 'BREAK', 'LONG'][mode]}',
+                          21,
+                        ),
+                      ],
+                    ),
+                  ),
+                  _round(Icons.replay, () => _setMode(mode)),
+                  const SizedBox(width: 10),
+                  _round(Icons.skip_next, () {
+                    if (mode == 0) done++;
+                    _setMode(mode != 0 ? 0 : (done % 4 == 0 ? 2 : 1));
+                  }),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-      _round(499, 156, 23, dark ? Icons.light_mode : Icons.dark_mode, () {
-        dark = !dark;
-        p.setBool('dark', dark);
-      }),
-      _round(553, 156, 23, Icons.tune, () => screen = Screen.settings),
-      _at(144, 198, 432, 80, Neu(skin, radius: 40, pressed: true)),
-      _at(
-        175,
-        208,
-        220,
-        24,
-        _t('Current block', 16, color: skin.dim, bold: false),
-      ),
-      _at(
-        175,
-        232,
-        240,
-        40,
-        _t('S.${two(done + 1)}  ${['DEEP', 'BREAK', 'LONG'][mode]}', 29),
-      ),
-      _round(485, 238, 27, Icons.replay, () => _setMode(mode)),
-      _round(545, 238, 27, Icons.skip_next, () {
-        if (mode == 0) done++;
-        _setMode(mode != 0 ? 0 : (done % 4 == 0 ? 2 : 1));
-      }),
-      if (face == 0)
-        _at(258, 326, 204, 204, Neu(skin, radius: 102))
-      else
-        _at(140, 322, 440, 208, Neu(skin, radius: 44, pressed: true)),
-      _at(
-        140,
-        322,
-        440,
-        208,
-        CustomPaint(painter: ClockPainter(skin, face, total, left)),
-      ),
-      for (final (i, n) in ['Analog', 'LED', 'Dots', 'Big', 'Flip'].indexed)
-        _chip(150 + i * 86, 554, 76, 40, n, face == i, () {
-          face = i;
-          p.setInt('face', i);
-        }),
-      _at(110, 648, 500, 125, Neu(skin, radius: 62)),
-      _round(169, 711, 39, Icons.remove, () => _adjust(-300)),
-      _round(551, 711, 39, Icons.add, () => _adjust(300)),
-      _at(
-        222,
-        672,
-        276,
-        78,
-        Neu(
-          skin,
-          radius: 39,
-          filled: end != null,
-          pressed: end == null,
-          onTap: () => setState(_toggle),
-          child: _t(
-            end != null
-                ? (mode == 0 ? 'focusing · deep work' : 'on a break')
-                : (left < total
-                      ? 'resume'
-                      : (mode == 0 ? 'start focus' : 'start break')),
-            21,
-            color: end != null ? Colors.white : null,
-          ),
-        ),
-      ),
-      _at(110, 824, 318, 366, Neu(skin, radius: 66)),
-      _label(269, 885, tracks[track], 26),
-      _label(269, 920, 'ambience', 17, color: skin.dim, bold: false),
-      for (final (x, icon, step) in [
-        (195.0, Icons.skip_previous, 2),
-        (343.0, Icons.skip_next, 1),
-      ])
-        _round(x, 1010, 32, icon, () {
-          track = (track + step) % 3;
-          p.setInt('track', track);
-          _noise();
-        }),
-      _round(269, 1010, 38, playing ? Icons.pause : Icons.play_arrow, () {
-        playing = !playing;
-        _noise();
-      }),
-      _slider(
-        1075,
-        volume,
-        (v) => setState(() {
-          volume = v;
-          noisePlayer.setVolume(v);
-          p.setDouble('volume', v);
-        }),
-      ),
-      _label(
-        269,
-        1145,
-        'volume ${(volume * 100).round()}%',
-        17,
-        color: skin.dim,
-        bold: false,
-      ),
-      for (final y in [824.0, 952.0, 1080.0]) _at(466, y, 144, 110, Neu(skin)),
-      _label(538, 850, dnd ? 'Muted' : 'Do not disturb', 16),
-      _at(
-        503,
-        872,
-        70,
-        42,
-        Switch(
-          value: dnd,
-          activeTrackColor: orange,
-          onChanged: (v) => setState(() {
-            dnd = v;
-            if (v) alarmPlayer.stop();
-            _noise();
-          }),
-        ),
-      ),
-      _label(538, 996, '$streak', 32),
-      _label(538, 1038, 'day streak', 15, color: skin.dim, bold: false),
-      _at(
-        466,
-        1080,
-        144,
-        110,
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => screen = Screen.meditate),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.self_improvement, size: 46, color: orange),
-              _t('Meditate', 18),
-            ],
-          ),
-        ),
-      ),
-    ];
+      ],
+    );
   }
 
-  List<Widget> _settings() => [
-    _at(110, 90, 500, 1100, Neu(skin, radius: 76)),
-    _label(360, 160, 'Settings', 32),
-    for (var i = 0; i < 3; i++) ...[
-      _chip(140, 225.0 + i * 100, 200, 60, names[i], mode == i, () {
-        _setMode(i);
-        screen = Screen.main;
-      }),
-      for (final (x, step) in [(390.0, -1), (550.0, 1)])
-        _round(x, 255.0 + i * 100, 28, step < 0 ? Icons.remove : Icons.add, () {
-          minutes[i] = (minutes[i] + step).clamp(1, 99);
-          p.setInt('m$i', minutes[i]);
-          if (i == mode && end == null) _setMode(i);
-        }),
-      _label(470, 255.0 + i * 100, '${minutes[i]} min', 22),
+  Widget _clock() => Column(
+    children: [
+      Expanded(
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: 440 / 216,
+            child: FittedBox(
+              child: SizedBox(
+                width: 440,
+                height: 216,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (face == 0)
+                      SizedBox(
+                        width: 204,
+                        height: 204,
+                        child: Neu(skin, radius: 102),
+                      )
+                    else
+                      Positioned.fill(
+                        child: Neu(skin, radius: 44, pressed: true),
+                      ),
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: ClockPainter(skin, face, total, left),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _chipRow([
+        for (final (i, n) in ['Analog', 'LED', 'Dots', 'Big', 'Flip'].indexed)
+          _chip(
+            n,
+            face == i,
+            () {
+              face = i;
+              p.setInt('face', i);
+            },
+            height: 36,
+            font: 14,
+          ),
+      ]),
     ],
-    _label(
-      360,
-      560,
-      alarm == null ? 'Alarm: default chime' : 'Alarm: my own sound',
-      20,
-      color: skin.dim,
-    ),
-    _chip(160, 600, 400, 70, 'Choose my own sound', false, _pickAlarm),
-    _chip(160, 695, 400, 70, 'Use default chime', false, () {
-      alarm = null;
-      p.remove('alarm');
-    }),
-    _chip(160, 790, 190, 70, 'Test', false, () {
-      final muted = dnd;
-      dnd = false;
-      _ring();
-      dnd = muted;
-    }),
-    _chip(370, 790, 190, 70, 'Stop', false, alarmPlayer.stop),
-    _chip(230, 1070, 260, 72, 'Done', false, () => screen = Screen.main),
-  ];
+  );
 
-  List<Widget> _meditation() {
+  Widget _focusBar() => Row(
+    children: [
+      _round(Icons.remove, () => _adjust(-300), size: 60),
+      const SizedBox(width: 14),
+      Expanded(
+        child: SizedBox(
+          height: 64,
+          child: Neu(
+            skin,
+            radius: 32,
+            filled: end != null,
+            pressed: end == null,
+            onTap: () => _tap(_toggle),
+            child: _fit(
+              _t(
+                end != null
+                    ? (mode == 0 ? 'focusing · deep work' : 'on a break')
+                    : (left < total
+                          ? 'resume'
+                          : (mode == 0 ? 'start focus' : 'start break')),
+                17,
+                color: end != null ? Colors.white : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: 14),
+      _round(Icons.add, () => _adjust(300), size: 60),
+    ],
+  );
+
+  Widget _player() => Neu(
+    skin,
+    radius: 34,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      child: LayoutBuilder(
+        builder: (context, box) => _fit(
+          SizedBox(
+            width: box.maxWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _t(tracks[track], 20),
+                _t('ambience', 13, color: skin.dim, bold: false),
+                const SizedBox(height: 16),
+                _fit(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, item) in [
+                        (Icons.skip_previous, 2),
+                        (playing ? Icons.pause : Icons.play_arrow, 0),
+                        (Icons.skip_next, 1),
+                      ].indexed) ...[
+                        if (i > 0) const SizedBox(width: 12),
+                        _round(item.$1, () {
+                          if (item.$2 == 0) {
+                            playing = !playing;
+                          } else {
+                            track = (track + item.$2) % 3;
+                            p.setInt('track', track);
+                          }
+                          _noise();
+                        }, size: item.$2 == 0 ? 60 : 48),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _slider(
+                  volume,
+                  (v) => setState(() {
+                    volume = v;
+                    noisePlayer.setVolume(v);
+                    p.setDouble('volume', v);
+                  }),
+                ),
+                _t(
+                  'volume ${(volume * 100).round()}%',
+                  13,
+                  color: skin.dim,
+                  bold: false,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _tile(List<Widget> children, {VoidCallback? onTap}) => Expanded(
+    child: SizedBox(
+      width: double.infinity,
+      child: Neu(
+        skin,
+        radius: 28,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: _fit(
+            Column(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _mainScreen() => Column(
+    children: [
+      _header(),
+      const SizedBox(height: 16),
+      Expanded(flex: 10, child: _clock()),
+      const SizedBox(height: 18),
+      _focusBar(),
+      const SizedBox(height: 18),
+      Expanded(
+        flex: 11,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 2, child: _player()),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                children: [
+                  _tile([
+                    _t(dnd ? 'Muted' : 'Do not disturb', 13),
+                    Switch(
+                      value: dnd,
+                      activeTrackColor: orange,
+                      onChanged: (v) => setState(() {
+                        dnd = v;
+                        if (v) alarmPlayer.stop();
+                        _noise();
+                      }),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  _tile([
+                    _t('$streak', 24),
+                    _t('day streak', 12, color: skin.dim, bold: false),
+                  ]),
+                  const SizedBox(height: 12),
+                  _tile([
+                    const Icon(Icons.self_improvement, size: 34, color: orange),
+                    _t('Meditate', 13),
+                  ], onTap: () => setState(() => screen = Screen.meditate)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _settings() => ListView(
+    children: [
+      _t('Settings', 26),
+      const SizedBox(height: 24),
+      for (var i = 0; i < 3; i++) ...[
+        Row(
+          children: [
+            Expanded(
+              child: _chip(names[i], mode == i, () {
+                _setMode(i);
+                screen = Screen.main;
+              }),
+            ),
+            const SizedBox(width: 14),
+            for (final step in [-1, 1]) ...[
+              if (step > 0)
+                SizedBox(width: 72, child: _t('${minutes[i]} min', 16)),
+              _round(step < 0 ? Icons.remove : Icons.add, () {
+                minutes[i] = (minutes[i] + step).clamp(1, 99);
+                p.setInt('m$i', minutes[i]);
+                if (i == mode && end == null) _setMode(i);
+              }),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
+      const SizedBox(height: 10),
+      _t(
+        alarm == null ? 'Alarm: default chime' : 'Alarm: my own sound',
+        15,
+        color: skin.dim,
+      ),
+      const SizedBox(height: 14),
+      _chip('Choose my own sound', false, _pickAlarm, height: 54),
+      const SizedBox(height: 14),
+      _chip('Use default chime', false, () {
+        alarm = null;
+        p.remove('alarm');
+      }, height: 54),
+      const SizedBox(height: 14),
+      _chipRow([
+        _chip('Test', false, () {
+          final muted = dnd;
+          dnd = false;
+          _ring();
+          dnd = muted;
+        }, height: 54),
+        _chip('Stop', false, alarmPlayer.stop, height: 54),
+      ]),
+      const SizedBox(height: 28),
+      _chip('Done', false, () => screen = Screen.main, height: 54),
+    ],
+  );
+
+  Widget _meditation() {
     final idle = medEnd == null;
     final (_, inh, h1, exh, h2) = patterns[pattern];
     final x = idle
@@ -505,74 +619,139 @@ class _HomeState extends State<Home> {
     // 4-7-8 stays at four breaths
     final length = pattern == 2 ? 76 : medMinutes * 60;
     final rest = idle ? length : _secondsTo(medEnd!);
-    final r = 70 + 65 * size;
-    return [
-      _at(110, 90, 500, 1100, Neu(skin, radius: 76)),
-      _label(360, 160, 'Meditation', 34),
-      for (var i = 0; i < 3; i++)
-        _chip(140 + i * 150, 215, 140, 58, patterns[i].$1, pattern == i, () {
-          if (idle) pattern = i;
-        }),
-      if (pattern == 2)
-        _label(360, 325, '4 breaths, about 1 minute', 18, color: skin.dim)
-      else
-        for (final (i, m) in [3, 5, 10, 20, 45].indexed)
-          _chip(140 + i * 90, 298, 80, 54, '${m}m', medMinutes == m, () {
-            if (idle) {
-              medMinutes = m;
-              p.setInt('med', m);
-            }
-          }),
-      _at(195, 400, 330, 330, Neu(skin, radius: 165, pressed: true)),
-      _at(360 - r, 565 - r, r * 2, r * 2, Neu(skin, radius: r)),
-      _at(195, 400, 330, 330, CustomPaint(painter: _Glow(20 + 40 * size))),
-      _label(360, 785, word, 40),
-      _label(
-        360,
-        845,
-        '${rest ~/ 60}:${(rest % 60).toString().padLeft(2, '0')}',
-        28,
-        color: skin.dim,
-        bold: false,
-      ),
-      _label(
-        360,
-        900,
-        'Stop if you feel dizzy.',
-        17,
-        color: skin.dim,
-        bold: false,
-      ),
-      _chip(200, 945, 320, 80, idle ? 'Start' : 'Stop', false, () {
-        medStart = DateTime.now();
-        medEnd = idle ? medStart!.add(Duration(seconds: length)) : null;
-        _awake();
-      }),
-      _chip(230, 1065, 260, 72, 'Back', false, () => screen = Screen.main),
-    ];
+    return Column(
+      children: [
+        _t('Meditation', 26),
+        const SizedBox(height: 18),
+        _chipRow([
+          for (var i = 0; i < 3; i++)
+            _chip(patterns[i].$1, pattern == i, () {
+              if (idle) pattern = i;
+            }),
+        ]),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 40,
+          child: pattern == 2
+              ? Center(
+                  child: _t('4 breaths, about 1 minute', 14, color: skin.dim),
+                )
+              : _chipRow([
+                  for (final m in [3, 5, 10, 20, 45])
+                    _chip('${m}m', medMinutes == m, () {
+                      if (idle) {
+                        medMinutes = m;
+                        p.setInt('med', m);
+                      }
+                    }, height: 40),
+                ]),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Center(
+              child: FittedBox(
+                child: SizedBox(
+                  width: 330,
+                  height: 330,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: Neu(skin, radius: 165, pressed: true),
+                      ),
+                      SizedBox(
+                        width: 140 + 130 * size,
+                        height: 140 + 130 * size,
+                        child: Neu(skin, radius: 70 + 65 * size),
+                      ),
+                      Positioned.fill(
+                        child: CustomPaint(painter: _Glow(20 + 40 * size)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _t(word, 30),
+        _t(
+          '${rest ~/ 60}:${(rest % 60).toString().padLeft(2, '0')}',
+          22,
+          color: skin.dim,
+          bold: false,
+        ),
+        const SizedBox(height: 6),
+        _t('Stop if you feel dizzy.', 13, color: skin.dim, bold: false),
+        const SizedBox(height: 16),
+        _chip(
+          idle ? 'Start' : 'Stop',
+          false,
+          () {
+            medStart = DateTime.now();
+            medEnd = idle ? medStart!.add(Duration(seconds: length)) : null;
+            _awake();
+          },
+          height: 58,
+          font: 17,
+        ),
+        const SizedBox(height: 12),
+        _chip('Back', false, () => screen = Screen.main, height: 50),
+      ],
+    );
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: skin.bg,
-    body: SafeArea(
-      child: Center(
-        child: FittedBox(
-          child: SizedBox(
-            width: 520,
-            height: 1130,
-            child: Stack(
-              children: switch (screen) {
-                Screen.main => _mainScreen(),
-                Screen.settings => _settings(),
-                Screen.meditate => _meditation(),
+  Widget build(BuildContext context) {
+    final icons = dark ? Brightness.light : Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // see-through system bars: the app colour runs from the very top to the bottom
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: icons,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: icons,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: PopScope(
+        // the phone's back button returns to the timer
+        canPop: screen == Screen.main,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => screen = Screen.main);
+        },
+        child: Scaffold(
+          backgroundColor: skin.bg,
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final page = Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                  child: switch (screen) {
+                    Screen.main => _mainScreen(),
+                    Screen.settings => _settings(),
+                    Screen.meditate => _meditation(),
+                  },
+                );
+                // very short screens scroll instead of squeezing everything
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: box.maxHeight < 660
+                        ? SingleChildScrollView(
+                            child: SizedBox(height: 660, child: page),
+                          )
+                        : page,
+                  ),
+                );
               },
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Glow extends CustomPainter {
