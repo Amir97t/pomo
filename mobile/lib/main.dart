@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -13,6 +14,16 @@ import 'neu.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // full screen: hide the status and navigation bars (swipe to show them)
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  // the alarm must not stop the rain by taking the audio focus
+  await AudioPlayer.global.setAudioContext(
+    AudioContext(
+      android: const AudioContextAndroid(audioFocus: AndroidAudioFocus.none),
+      iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
+    ),
+  );
   final prefs = await SharedPreferences.getInstance();
   runApp(
     MaterialApp(
@@ -150,11 +161,21 @@ class _HomeState extends State<Home> {
     end = end?.add(Duration(seconds: seconds));
   }
 
-  void _noise() {
-    if (playing && !dnd) {
-      noisePlayer.play(AssetSource(trackFiles[track]), volume: volume);
-    } else {
-      noisePlayer.stop();
+  Future<void> _noise() async {
+    try {
+      if (playing && !dnd) {
+        await noisePlayer.stop();
+        await noisePlayer.setReleaseMode(ReleaseMode.loop);
+        await noisePlayer.play(AssetSource(trackFiles[track]), volume: volume);
+      } else {
+        await noisePlayer.stop();
+      }
+    } catch (e) {
+      // show the reason instead of staying silent
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Sound error: $e')));
+      }
     }
   }
 
@@ -245,7 +266,7 @@ class _HomeState extends State<Home> {
         onTap();
         setState(() {});
       },
-      child: _t(s, 19, color: on ? Colors.white : null),
+      child: _t(s, s == 'Analog' ? 16 : 19, color: on ? Colors.white : null),
     ),
   );
 
@@ -484,7 +505,7 @@ class _HomeState extends State<Home> {
     // 4-7-8 stays at four breaths
     final length = pattern == 2 ? 76 : medMinutes * 60;
     final rest = idle ? length : _secondsTo(medEnd!);
-    final r = 70 + 90 * size;
+    final r = 70 + 65 * size;
     return [
       _at(110, 90, 500, 1100, Neu(skin, radius: 76)),
       _label(360, 160, 'Meditation', 34),
@@ -503,20 +524,8 @@ class _HomeState extends State<Home> {
             }
           }),
       _at(195, 400, 330, 330, Neu(skin, radius: 165, pressed: true)),
-      _at(
-        360 - r,
-        565 - r,
-        r * 2,
-        r * 2,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [orange, peach.withValues(alpha: 0)],
-            ),
-          ),
-        ),
-      ),
+      _at(360 - r, 565 - r, r * 2, r * 2, Neu(skin, radius: r)),
+      _at(195, 400, 330, 330, CustomPaint(painter: _Glow(20 + 40 * size))),
       _label(360, 785, word, 40),
       _label(
         360,
@@ -564,4 +573,23 @@ class _HomeState extends State<Home> {
       ),
     ),
   );
+}
+
+class _Glow extends CustomPainter {
+  _Glow(this.radius);
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    for (var i = 0; i < 10; i++) {
+      canvas.drawCircle(
+        s.center(Offset.zero),
+        radius * (1.5 - i * .11),
+        Paint()..color = orange.withValues(alpha: .06 + .035 * i),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Glow old) => old.radius != radius;
 }
